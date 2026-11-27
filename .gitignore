@@ -1,0 +1,18 @@
+# CMake & compiled build artifacts
+build/
+cmake-build-*/
+*.o
+*.obj
+*.out
+deltakv_server
+
+# DeltaKV runtime Append-Only Log (AOL) & data files
+*.aol
+*.log
+*.db
+*.wal
+data/
+
+# IDE & OS clutter
+.vscode/
+.DS_Store

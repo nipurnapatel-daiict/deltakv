@@ -1,0 +1,13 @@
+{
+    "name": "DeltaKV C++17 Environment",
+    "image": "gcc:13",
+    "postCreateCommand": "apt-get update && apt-get install -y cmake gdb",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-vscode.cpptools",
+                "ms-vscode.cmake-tools"
+            ]
+        }
+    } 
+}
