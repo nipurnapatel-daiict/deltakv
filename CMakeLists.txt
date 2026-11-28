@@ -11,6 +11,7 @@ add_executable(deltakv_server
     src/main.cpp 
     src/protocol_parser.cpp 
     src/storage_engine.cpp
+    src/disk_logger.cpp
 )
 
 target_include_directories(deltakv_server PRIVATE include)

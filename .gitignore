@@ -16,3 +16,7 @@ data/
 # IDE & OS clutter
 .vscode/
 .DS_Store
+
+# Write-Ahead Log (WAL) binary data files
+*.aol
+log_dump.txt

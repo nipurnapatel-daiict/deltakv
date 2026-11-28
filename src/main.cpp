@@ -1,6 +1,9 @@
+#include "disk_logger.hpp"
 #include "protocol_parser.hpp"
 #include "storage_engine.hpp"
 #include <cassert>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <random>
 #include <unordered_map>
@@ -85,8 +88,56 @@ void run_storage_tests() {
     std::cout << "[PASS] StorageEngine passed prefix edge cases + 10,000 fuzz ops with 0 leaks!\n";
 }
 
+void run_persistence_tests() {
+    const std::string test_log = "test_recovery.aol";
+    std::remove(test_log.c_str()); // Clean slate
+
+    // Phase 1: Simulate active database session before a crash
+    {
+        StorageEngine db1;
+        DiskLogger logger1(test_log);
+
+        logger1.appendSet("user:1", "Rahul");
+        db1.set("user:1", "Rahul");
+
+        logger1.appendSet("user:2", "Line1\nLine2 with spaces");
+        db1.set("user:2", "Line1\nLine2 with spaces");
+
+        logger1.appendSet("temp_key", "delete_me");
+        db1.set("temp_key", "delete_me");
+
+        logger1.appendDelete("temp_key");
+        db1.remove("temp_key");
+    } // db1 and logger1 destroyed here (simulates sudden process exit)
+
+    // Phase 2: Simulate a torn/partial write at the end of the file (e.g., power cut)
+    {
+        std::ofstream corrupt_tail(test_log, std::ios::binary | std::ios::app);
+        const char partial_bytes[3] = {0x01, 0x09, 0x00}; // Incomplete SET header
+        corrupt_tail.write(partial_bytes, 3);
+    }
+
+    // Phase 3: Boot a brand-new StorageEngine and replay the log
+    {
+        StorageEngine db2;
+        DiskLogger logger2(test_log);
+        size_t replayed = logger2.recover(db2);
+
+        assert(replayed == 4); // 3 SETs + 1 DEL recovered; partial tail safely ignored
+        assert(db2.size() == 2);
+        assert(db2.get("user:1") == "Rahul");
+        assert(db2.get("user:2") == "Line1\nLine2 with spaces");
+        assert(db2.get("temp_key") == std::nullopt);
+    }
+
+    std::remove(test_log.c_str()); // Clean up test file
+    std::cout << "[PASS] DiskLogger binary recovery & torn-write protection passed!\n";
+}
+
+
 int main() {
     run_parser_tests();
     run_storage_tests();
+    run_persistence_tests();
     return 0;
 }
