@@ -10,6 +10,7 @@ add_link_options(-fsanitize=address,undefined)
 add_executable(deltakv_server
     src/main.cpp 
     src/protocol_parser.cpp 
+    src/storage_engine.cpp
 )
 
 target_include_directories(deltakv_server PRIVATE include)
