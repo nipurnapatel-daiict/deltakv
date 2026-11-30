@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace deltakv {
 
@@ -28,6 +29,9 @@ public:
     // total nodes allocated by radix tree
     size_t nodeCount() const { return CountNodes(root_.get()); }
 
+    // returns all keys starting with given prefix
+    std::vector<std::string> prefixSearch(std::string_view prefix) const;
+
 private:
     struct Node {
         std::string edge_label;
@@ -43,6 +47,8 @@ private:
 
     // recursive helper -> returns true if current node became empty (to remove) 
     bool remove_helper(Node* current, std::string_view remaining_key, bool& deleted);
+
+    void collectKeys(const Node* node, std::string& current_key, std::vector<std::string>& results) const;
 };
     
 }

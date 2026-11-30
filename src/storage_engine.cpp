@@ -167,4 +167,49 @@ bool StorageEngine::remove_helper(Node* current, std::string_view rem, bool& del
     return current != root_.get() && !current->value.has_value() && current->children.empty();
 }
 
+void StorageEngine::collectKeys(const Node* node, std::string& current_key, std::vector<std::string>& results) const {
+    if (!node) return;
+    if (node->value.has_value()) {
+        results.push_back(current_key);
+    }
+
+    for (const auto& [ch, child] : node->children) {
+        current_key.append(child->edge_label);
+        collectKeys(child.get(), current_key, results);
+        current_key.resize(current_key.size()-child->edge_label.size());
+    }
+}
+
+std::vector<std::string> StorageEngine::prefixSearch(std::string_view prefix) const {
+    std::vector<std::string> results;
+    const Node* current = root_.get();
+    std::string_view rem = prefix;
+    std::string matched_path;
+
+    while (!rem.empty()) {
+        auto it = current->children.find(rem[0]);
+        if (it == current->children.end()) {
+            return results;
+        }
+
+        const Node* child = it->second.get();
+        size_t common = commonPrefixLength(rem, child->edge_label);
+
+        if(common < rem.size() && common < child->edge_label.size()) {
+            return results; //diverged mid-edge
+        }
+
+        matched_path.append(child->edge_label);
+        current = child;
+
+        if (common == rem.size()) {
+            break;
+        }
+        rem.remove_prefix(common);
+    }
+
+    collectKeys(current, matched_path, results);
+    return results;
+}
+
 }

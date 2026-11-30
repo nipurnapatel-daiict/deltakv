@@ -58,11 +58,24 @@ int main(int argc, char* argv[]) {
                 return val.value() + "\r\n";
             }
 
-            case CommandType::DEL:
+            case CommandType::DEL: {
                 if (!logger.appendDelete(cmd.key)) {
                     return "ERR disk write failed\r\n";
                 }
                 return engine.remove(cmd.key) ? "1\r\n" : "0\r\n";
+            }
+
+            case CommandType::PREFIX: {
+                auto keys = engine.prefixSearch(cmd.key);
+                if (keys.empty()) {
+                    return "(empty)\r\n";
+                }
+                std::string out;
+                for (size_t i = 0; i < keys.size(); ++i) {
+                    out += std::to_string(i + 1) + ") " + keys[i] + "\r\n";
+                }
+                return out;
+            }
 
             case CommandType::INVALID:
             default:

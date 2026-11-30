@@ -37,13 +37,15 @@ ParserCommand ProtocolParser::parse(std::string_view raw_line) {
         return {CommandType::INVALID, {}, {}};
     }
 
-    // Handle GET and DEL (expects only one argument with key) 
-    if(cmd_str == "GET" || cmd_str == "DEL") {
+    // Handle GET, DEL and PREFIX (expects only one argument with key) 
+    if(cmd_str == "GET" || cmd_str == "DEL" || cmd_str == "PREFIX") {
         if(rest.find(' ') != std::string_view::npos) { 
             return {CommandType::INVALID, {}, {}};
         }
 
-        CommandType type = (cmd_str == "GET") ? CommandType::GET : CommandType::DEL;
+        CommandType type = CommandType::GET;
+        if (cmd_str == "DEL") type = CommandType::DEL;
+        else if (cmd_str == "PREFIX") type = CommandType::PREFIX;
         return {type, rest, {}};
     } 
 

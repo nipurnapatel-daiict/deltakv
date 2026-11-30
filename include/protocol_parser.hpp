@@ -8,6 +8,7 @@ enum class CommandType {
     SET, 
     GET, 
     DEL, 
+    PREFIX,
     INVALID
 };
 
