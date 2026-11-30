@@ -20,3 +20,5 @@ data/
 # Write-Ahead Log (WAL) binary data files
 *.aol
 log_dump.txt
+
+benchmark_results.txt

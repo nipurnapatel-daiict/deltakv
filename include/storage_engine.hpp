@@ -25,8 +25,12 @@ public:
 
     std::size_t size() const {return key_count_; }
 
+    // total nodes allocated by radix tree
+    size_t nodeCount() const { return CountNodes(root_.get()); }
+
 private:
     struct Node {
+        std::string edge_label;
         std::map<char, std::unique_ptr<Node>>children;
         std::optional<std::string> value;
     };
@@ -34,8 +38,11 @@ private:
     std::unique_ptr<Node> root_;
     std::size_t key_count_ = 0;
 
+    static size_t commonPrefixLength(std::string_view a, std::string_view b);
+    static size_t CountNodes(const Node* node);
+
     // recursive helper -> returns true if current node became empty (to remove) 
-    bool remove_helper(Node* current, std::string_view key, std::size_t depth, bool& deleted);
+    bool remove_helper(Node* current, std::string_view remaining_key, bool& deleted);
 };
     
 }

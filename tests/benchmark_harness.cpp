@@ -1,0 +1,132 @@
+#include "storage_engine.hpp"
+
+#include <algorithm>
+#include <arpa/inet.h>
+#include <cassert>
+#include <chrono>
+#include <cstring>
+#include <iomanip>
+#include <iostream>
+#include <numeric>
+#include <random>
+#include <string>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <unordered_map>
+#include <vector>
+
+using namespace deltakv;
+
+void verify_radix_tree() {
+    StorageEngine db;
+    std::unordered_map<std::string, std::string> ref;
+    std::mt19937 rng(1337);
+
+    std::vector<std::string> keys;
+    for (int i = 0; i < 500; ++i) {
+        keys.push_back("tenant:acme:user:" + std::to_string(i));
+        keys.push_back("tenant:acme:user:" + std::to_string(i) + ":session");
+    }
+
+    for (int step = 0; step < 20000; ++step) {
+        const std::string& k = keys[rng() % keys.size()];
+        int op = rng() % 3;
+        if (op == 0) {
+            std::string v = "payload_" + std::to_string(step);
+            db.set(k, v);
+            ref[k] = v;
+        } else if (op == 1) {
+            auto res = db.get(k);
+            auto it = ref.find(k);
+            assert((res.has_value()) == (it != ref.end()));
+            if (res) assert(*res == it->second);
+        } else {
+            assert(db.remove(k) == (ref.erase(k) > 0));
+        }
+        assert(db.size() == ref.size());
+    }
+
+    // Measure node compression efficiency on 1,000 structured keys
+    StorageEngine comp_db;
+    size_t raw_chars = 0;
+    for (const auto& k : keys) {
+        comp_db.set(k, "v");
+        raw_chars += k.size();
+    }
+    std::cout << "[RADIX] 1,000 keys (" << raw_chars << " raw chars) stored in "
+              << comp_db.nodeCount() << " compressed nodes!\n";
+}
+
+void run_tcp_benchmark(uint16_t port, int num_ops) {
+    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) {
+        std::perror("socket");
+        return;
+    }
+
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+
+    if (connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+        std::cout << "[INFO] Server not running on port " << port
+                  << " — skipping live TCP benchmark.\n";
+        close(sock);
+        return;
+    }
+
+    auto send_and_recv = [&](const std::string& cmd) -> double {
+        auto t0 = std::chrono::steady_clock::now();
+        send(sock, cmd.data(), cmd.size(), 0);
+
+        char buf[256];
+        ssize_t n = recv(sock, buf, sizeof(buf) - 1, 0);
+        auto t1 = std::chrono::steady_clock::now();
+        (void)n;
+        return std::chrono::duration<double, std::micro>(t1 - t0).count();
+    };
+
+    std::vector<double> set_latencies;
+    std::vector<double> get_latencies;
+    set_latencies.reserve(num_ops);
+    get_latencies.reserve(num_ops);
+
+    auto bench_start = std::chrono::steady_clock::now();
+    for (int i = 0; i < num_ops; ++i) {
+        set_latencies.push_back(
+            send_and_recv("SET bench:user:" + std::to_string(i) + " value_" + std::to_string(i) + "\r\n"));
+    }
+    for (int i = 0; i < num_ops; ++i) {
+        get_latencies.push_back(
+            send_and_recv("GET bench:user:" + std::to_string(i) + "\r\n"));
+    }
+    auto bench_end = std::chrono::steady_clock::now();
+
+    close(sock);
+
+    double total_sec = std::chrono::duration<double>(bench_end - bench_start).count();
+    double rps = (num_ops * 2.0) / total_sec;
+
+    auto print_stats = [](const std::string& label, std::vector<double>& v) {
+        std::sort(v.begin(), v.end());
+        double p50 = v[static_cast<size_t>(v.size() * 0.50)];
+        double p95 = v[static_cast<size_t>(v.size() * 0.95)];
+        double p99 = v[static_cast<size_t>(v.size() * 0.99)];
+        std::cout << std::fixed << std::setprecision(2)
+                  << "  " << label << " -> p50: " << p50 << " us | p95: " << p95
+                  << " us | p99: " << p99 << " us\n";
+    };
+
+    std::cout << "\n=== DeltaKV TCP Benchmark (" << (num_ops * 2) << " round-trip requests) ===\n";
+    std::cout << std::fixed << std::setprecision(0)
+              << "  Throughput: " << rps << " req/sec\n";
+    print_stats("SET Latency", set_latencies);
+    print_stats("GET Latency", get_latencies);
+}
+
+int main() {
+    verify_radix_tree();
+    run_tcp_benchmark(8080, 25000); // 25k SET + 25k GET = 50k TCP round-trips
+    return 0;
+}
