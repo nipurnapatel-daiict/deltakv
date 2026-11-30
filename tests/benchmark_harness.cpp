@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
+#include <netinet/tcp.h>
 
 using namespace deltakv;
 
@@ -75,6 +76,9 @@ void run_tcp_benchmark(uint16_t port, int num_ops) {
         close(sock);
         return;
     }
+
+    int flag = 1;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag));
 
     auto send_and_recv = [&](const std::string& cmd) -> double {
         auto t0 = std::chrono::steady_clock::now();
@@ -153,9 +157,81 @@ void verify_features() {
     std::cout << "[TESTS] Prefix Search, TTL Expiration, and LRU Eviction passed!\n";
 }
 
+void run_pipelined_benchmark(uint16_t port, int total_ops, int batch_size = 100) {
+    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) {
+        std::perror("socket");
+        return;
+    }
+
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+
+    if (connect(sock, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+        close(sock);
+        return;
+    }
+
+    int flag = 1;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag));
+
+    int batches = total_ops / batch_size;
+    char recv_buf[65536];
+
+    auto run_pipeline = [&](bool is_set) -> double {
+        auto t0 = std::chrono::steady_clock::now();
+        for (int b = 0; b < batches; ++b) {
+            std::string payload;
+            payload.reserve(batch_size * 32);
+            for (int i = 0; i < batch_size; ++i) {
+                int id = b * batch_size + i;
+                if (is_set) {
+                    payload += "SET pipe:user:" + std::to_string(id) + " value_" + std::to_string(id) + "\r\n";
+                } else {
+                    payload += "GET pipe:user:" + std::to_string(id) + "\r\n";
+                }
+            }
+
+            // Send entire batch in one burst
+            size_t sent_total = 0;
+            while (sent_total < payload.size()) {
+                ssize_t s = send(sock, payload.data() + sent_total, payload.size() - sent_total, 0);
+                if (s <= 0) break;
+                sent_total += static_cast<size_t>(s);
+            }
+
+            // Drain all batch_size newline-terminated replies
+            int newlines = 0;
+            while (newlines < batch_size) {
+                ssize_t n = recv(sock, recv_buf, sizeof(recv_buf), 0);
+                if (n <= 0) break;
+                for (ssize_t k = 0; k < n; ++k) {
+                    if (recv_buf[k] == '\n') ++newlines;
+                }
+            }
+        }
+        auto t1 = std::chrono::steady_clock::now();
+        double sec = std::chrono::duration<double>(t1 - t0).count();
+        return total_ops / sec;
+    };
+
+    double set_rps = run_pipeline(true);
+    double get_rps = run_pipeline(false);
+    close(sock);
+
+    std::cout << "\n=== DeltaKV Pipelined Benchmark (batch=" << batch_size
+              << ", " << (total_ops * 2) << " total requests) ===\n";
+    std::cout << std::fixed << std::setprecision(0)
+              << "  Pipelined SET Throughput: " << set_rps << " req/sec\n"
+              << "  Pipelined GET Throughput: " << get_rps << " req/sec\n";
+}
+
 int main() {
     verify_radix_tree();
     verify_features();
     run_tcp_benchmark(8080, 25000); // 25k SET + 25k GET = 50k TCP round-trips
+    run_pipelined_benchmark(8080, 50000, 100); // 100k pipelined requests (batch = 100)
     return 0;
 }
