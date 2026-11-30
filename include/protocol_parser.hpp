@@ -11,6 +11,7 @@ enum class CommandType {
     PREFIX,
     EXPIRE,
     TTL, 
+    COMPACT,
     INVALID
 };
 

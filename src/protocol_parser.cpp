@@ -24,6 +24,10 @@ ParserCommand ProtocolParser::parse(std::string_view raw_line) {
         return {CommandType::INVALID, {}, {}};
     }
 
+    if (line == "COMPACT") {
+        return {CommandType::COMPACT, {}, {}};
+    }
+
     // Extract the commands (SET, GET, DEL)
     size_t first_space = line.find(' ');
     if(first_space == std::string_view::npos) {

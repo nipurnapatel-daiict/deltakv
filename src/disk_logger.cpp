@@ -1,5 +1,6 @@
 #include "disk_logger.hpp"
 #include <vector>
+#include <cstdio>
 
 namespace deltakv {
 
@@ -110,6 +111,50 @@ size_t DiskLogger::recover(StorageEngine& engine) {
     }
 
     return recovered_count;
+}
+
+bool DiskLogger::compact(StorageEngine& engine) {
+    auto snapshot = engine.exportSnapshot();
+    std::string tmp_path = log_path_ + ".tmp";
+
+    // 1. write onlu live keys into temporary binary file
+    {
+        std::ofstream tmp_file(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!tmp_file.is_open()) {
+            return false;
+        }
+
+        uint8_t op = static_cast<uint8_t>(OpCode::SET);
+        for (const auto& [key, value] : snapshot) {
+            uint32_t key_len = static_cast<uint32_t>(key.size());
+            uint32_t val_len = static_cast<uint32_t>(value.size());
+
+            tmp_file.write(reinterpret_cast<const char*>(&op), sizeof(op));
+            tmp_file.write(reinterpret_cast<const char*>(&key_len), sizeof(key_len));
+            tmp_file.write(key.data(), static_cast<std::streamsize>(key_len));
+            tmp_file.write(reinterpret_cast<const char*>(&val_len), sizeof(val_len));
+            tmp_file.write(value.data(), static_cast<std::streamsize>(val_len));
+        }
+
+        tmp_file.flush();
+        if(!tmp_file.good()) {
+            std::remove(tmp_path.c_str());
+            return false;
+        }
+    } // temp file closed before rename
+
+    // close active log handle
+    if (out_file_.is_open()) {
+        out_file_.close();
+    }
+
+    if (std::rename(tmp_path.c_str(), log_path_.c_str()) != 0) {
+        std::remove(tmp_path.c_str());
+        openForAppend();
+        return false;
+    }
+
+    return openForAppend();
 }
 
 }

@@ -89,6 +89,9 @@ int main(int argc, char* argv[]) {
             case CommandType::TTL:
                 return std::to_string(engine.ttl(cmd.key)) + "\r\n";
 
+            case CommandType::COMPACT:
+                return logger.compact(engine) ? "OK\r\n" : "ERR compaction failed\r\n";
+
             case CommandType::INVALID:
             default:
                 return "ERR invalid command (expected: SET <k> <v> | GET <k> | DEL <k>)\r\n";

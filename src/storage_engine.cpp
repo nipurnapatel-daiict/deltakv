@@ -260,4 +260,27 @@ size_t StorageEngine::purgeExpired() {
     return expired_keys.size();
 }
 
+void StorageEngine::collectSnapShot(const Node* node, std::string& current_key,
+                                    std::vector<std::pair<std::string, std::string>>& out) const {
+    if (!node) return;
+    if (node->value.has_value()) {
+        out.emplace_back(current_key, node->value.value());
+    }
+
+    for (const auto& [ch, child] : node->children) {
+        current_key.append(child->edge_label);
+        collectSnapShot(child.get(), current_key, out);
+        current_key.resize(current_key.size() - child->edge_label.size());
+    }
+}
+
+std::vector<std::pair<std::string, std::string>> StorageEngine::exportSnapshot() {
+    purgeExpired(); // never write already expired keys
+    std::vector<std::pair<std::string, std::string>>snapShot;
+    snapShot.reserve(key_count_);
+    std::string path;
+    collectSnapShot(root_.get(), path, snapShot);
+    return snapShot;
+}
+
 }

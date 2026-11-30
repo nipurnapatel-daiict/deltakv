@@ -21,6 +21,8 @@ public:
 
     bool appendDelete(std::string_view key);
 
+    bool compact(StorageEngine& engine);
+
 private:
     enum class OpCode : uint8_t {
         SET = 1,

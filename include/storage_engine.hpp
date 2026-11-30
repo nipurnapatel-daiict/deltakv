@@ -10,6 +10,7 @@
 #include <chrono>
 #include <unordered_map>
 #include <cstdint>
+#include <utility>
 
 namespace deltakv {
 
@@ -45,6 +46,9 @@ public:
     // returns counts of removed expired keys
     size_t purgeExpired();
 
+    // purges expired keys and returns all live <key, value> pairs
+    std::vector<std::pair<std::string, std::string>> exportSnapshot(); 
+
 private:
     using Clock = std::chrono::steady_clock;
     using TimePoint = Clock::time_point;
@@ -67,6 +71,9 @@ private:
     void collectKeys(const Node* node, std::string& current_key, std::vector<std::string>& results) const;
 
     std::unordered_map<std::string, TimePoint> expiry_index_;
+
+    void collectSnapShot(const Node* node, std::string& current_key, 
+                        std::vector<std::pair<std::string, std::string>>& out) const;
 };
     
 }
