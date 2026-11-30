@@ -77,13 +77,29 @@ int main(int argc, char* argv[]) {
                 return out;
             }
 
+            case CommandType::EXPIRE: {
+                try {
+                    uint64_t secs = std::stoull(std::string(cmd.value));
+                    return engine.expire(cmd.key, secs) ? "1\r\n" : "0\r\n";
+                } catch (...) {
+                    return "ERR invalid TTL seconds\r\n";
+                }
+            }
+
+            case CommandType::TTL:
+                return std::to_string(engine.ttl(cmd.key)) + "\r\n";
+
             case CommandType::INVALID:
             default:
                 return "ERR invalid command (expected: SET <k> <v> | GET <k> | DEL <k>)\r\n";
         }
     };
 
-    NetworkGateway gateway(port, handle_command);
+    auto on_tick = [&]() {
+        engine.purgeExpired();
+    };
+
+    NetworkGateway gateway(port, handle_command, on_tick);
     g_gateway = &gateway;
     std::signal(SIGINT, handle_signal);
     std::signal(SIGTERM, handle_signal);

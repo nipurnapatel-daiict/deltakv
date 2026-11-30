@@ -9,6 +9,8 @@ enum class CommandType {
     GET, 
     DEL, 
     PREFIX,
+    EXPIRE,
+    TTL, 
     INVALID
 };
 

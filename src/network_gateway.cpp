@@ -10,8 +10,8 @@
 
 namespace deltakv {
 
-NetworkGateway::NetworkGateway(uint16_t port, CommandHandler handler) 
-    : port_(port), handler_(std::move(handler)) {}
+NetworkGateway::NetworkGateway(uint16_t port, CommandHandler handler, TickHandler on_tick) 
+    : port_(port), handler_(std::move(handler)), on_tick_(std::move(on_tick)) {}
 
 NetworkGateway::~NetworkGateway() {
     for (const auto& pdf: poll_fds_) {
@@ -74,7 +74,7 @@ void NetworkGateway::run() {
     std::cout << "[DeltaKV] Listening on TCP port " << port_ << " (poll event loop active)...\n";
 
     while(running_) {
-        int ready = poll(poll_fds_.data(), poll_fds_.size(), -1);
+        int ready = poll(poll_fds_.data(), poll_fds_.size(), 100);
         if (ready < 0) {
             if (errno == EINTR) {
                 continue; // inturruption (eg. CTRL + C)
@@ -83,6 +83,14 @@ void NetworkGateway::run() {
             break;
         }
         
+        if (on_tick_) {
+            on_tick_();
+        }
+
+        if (ready == 0) {
+            continue;
+        }
+
         // check index 0 first for listening server socket
         if (poll_fds_[0].revents & POLLIN) {
             acceptNewClients();

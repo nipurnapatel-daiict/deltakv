@@ -12,10 +12,13 @@ namespace deltakv {
 
 class NetworkGateway {
 public: 
-    // callback invoked for each complete cmd ends with '\n'
+    // callback invoked for each completed cmd ending with '\n'
     using CommandHandler = std::function<std::string(std::string_view)>;
+    
+    // callback invoked periodically (eg every 100ms)
+    using TickHandler = std::function<void()>;
 
-    NetworkGateway(uint16_t port, CommandHandler handler);
+    NetworkGateway(uint16_t port, CommandHandler handler, TickHandler on_tick = nullptr);
     ~NetworkGateway();
 
     // stars single threaded poll() event loop
@@ -26,6 +29,7 @@ public:
 private:
     uint16_t port_;
     CommandHandler handler_;
+    TickHandler on_tick_;
     int server_fd_ = -1;
     bool running_ = false;
 

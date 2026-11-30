@@ -37,8 +37,8 @@ ParserCommand ProtocolParser::parse(std::string_view raw_line) {
         return {CommandType::INVALID, {}, {}};
     }
 
-    // Handle GET, DEL and PREFIX (expects only one argument with key) 
-    if(cmd_str == "GET" || cmd_str == "DEL" || cmd_str == "PREFIX") {
+    // Handle GET, DEL, PREFIX and TTL (expects only one argument with key) 
+    if(cmd_str == "GET" || cmd_str == "DEL" || cmd_str == "PREFIX" || cmd_str == "TTL") {
         if(rest.find(' ') != std::string_view::npos) { 
             return {CommandType::INVALID, {}, {}};
         }
@@ -46,10 +46,12 @@ ParserCommand ProtocolParser::parse(std::string_view raw_line) {
         CommandType type = CommandType::GET;
         if (cmd_str == "DEL") type = CommandType::DEL;
         else if (cmd_str == "PREFIX") type = CommandType::PREFIX;
+        else if (cmd_str == "TTL") type = CommandType::TTL;
         return {type, rest, {}};
     } 
 
-    if(cmd_str == "SET") {
+    // handle SET and Expires (expects 2 args: <key, value/sec>)
+    if(cmd_str == "SET" || cmd_str == "EXPIRE") {
         size_t second_space = rest.find(' ');
         if(second_space == std::string_view::npos) {
             return {CommandType::INVALID, {}, {}};
@@ -62,7 +64,8 @@ ParserCommand ProtocolParser::parse(std::string_view raw_line) {
             return {CommandType::INVALID, {}, {}};
         }
 
-        return {CommandType::SET, key, value};
+        CommandType type = (cmd_str == "SET") ? CommandType::SET : CommandType::EXPIRE;
+        return {type, key, value};
     }
 
     return {CommandType::INVALID, {}, {}};

@@ -28,6 +28,8 @@ void StorageEngine::set(std::string_view key, std::string_view value) {
     Node* current = root_.get();
     std::string_view rem = key;
 
+    expiry_index_.erase(std::string(rem));
+
     while (!rem.empty()) {
         auto it = current->children.find(rem[0]);
         
@@ -84,9 +86,17 @@ void StorageEngine::set(std::string_view key, std::string_view value) {
     current->value = std::string(value);
 }
 
-std::optional<std::string>StorageEngine::get(std::string_view key) const {
+std::optional<std::string>StorageEngine::get(std::string_view key) {
     const Node* current = root_.get();
     std::string_view rem = key;
+
+    if (!expiry_index_.empty()) {
+        auto exp_it = expiry_index_.find(std::string(rem));
+        if (exp_it != expiry_index_.end() && Clock::now() >= exp_it->second) {
+            remove(key); // lazy deletion
+            return std::nullopt;
+        }
+    }
 
     while (!rem.empty()) {
         auto it = current->children.find(rem[0]);
@@ -112,6 +122,7 @@ bool StorageEngine::remove(std::string_view key) {
     remove_helper(root_.get(), key, deleted);
     if(deleted) {
         --key_count_;
+        expiry_index_.erase(std::string(key));
     }
     return deleted;
 }
@@ -180,7 +191,8 @@ void StorageEngine::collectKeys(const Node* node, std::string& current_key, std:
     }
 }
 
-std::vector<std::string> StorageEngine::prefixSearch(std::string_view prefix) const {
+std::vector<std::string> StorageEngine::prefixSearch(std::string_view prefix) {
+    purgeExpired();
     std::vector<std::string> results;
     const Node* current = root_.get();
     std::string_view rem = prefix;
@@ -210,6 +222,42 @@ std::vector<std::string> StorageEngine::prefixSearch(std::string_view prefix) co
 
     collectKeys(current, matched_path, results);
     return results;
+}
+
+bool StorageEngine::expire(std::string_view key, uint64_t ttl_seconds) {
+    if (!get(key).has_value()) {
+        return false;
+    } 
+    expiry_index_[std::string(key)] = Clock::now() + std::chrono::seconds(ttl_seconds);
+    return true;
+}
+
+int64_t StorageEngine::ttl(std::string_view key) {
+    if (!get(key).has_value()) {
+        return -2; // key does not exist or already expired
+    }
+
+    auto it = expiry_index_.find(std::string(key));
+    if (it == expiry_index_.end()) {
+        return -1; // key exists with no expiration
+    }
+
+    auto remaining = std::chrono::duration_cast<std::chrono::seconds>(it->second - Clock::now()).count();
+    return remaining > 0 ? remaining : 0;
+}
+
+size_t StorageEngine::purgeExpired() {
+    auto now = Clock::now();
+    std::vector<std::string>expired_keys;
+    for (const auto& [key, exp_time] : expiry_index_) {
+        if (now >= exp_time) {
+            expired_keys.push_back(key);
+        }
+    }
+    for (const auto& k: expired_keys) {
+        remove(k);
+    }
+    return expired_keys.size();
 }
 
 }

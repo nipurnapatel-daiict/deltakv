@@ -7,6 +7,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <chrono>
+#include <unordered_map>
+#include <cstdint>
 
 namespace deltakv {
 
@@ -19,7 +22,7 @@ public:
     void set(std::string_view key, std::string_view value);
 
     // retrieve value if key exists otherwise nullopt
-    std::optional<std::string> get(std::string_view key) const;
+    std::optional<std::string> get(std::string_view key);
 
     // deletion of key 
     bool remove(std::string_view key);
@@ -30,9 +33,22 @@ public:
     size_t nodeCount() const { return CountNodes(root_.get()); }
 
     // returns all keys starting with given prefix
-    std::vector<std::string> prefixSearch(std::string_view prefix) const;
+    std::vector<std::string> prefixSearch(std::string_view prefix);
+
+    // sets a ttl (in secons) on an existion key
+    bool expire(std::string_view key, uint64_t ttl_seconds);
+    
+    // returns remaining ttl in seconds
+    int64_t ttl(std::string_view key);
+
+    // active sweep called periodically from event loop
+    // returns counts of removed expired keys
+    size_t purgeExpired();
 
 private:
+    using Clock = std::chrono::steady_clock;
+    using TimePoint = Clock::time_point;
+
     struct Node {
         std::string edge_label;
         std::map<char, std::unique_ptr<Node>>children;
@@ -49,6 +65,8 @@ private:
     bool remove_helper(Node* current, std::string_view remaining_key, bool& deleted);
 
     void collectKeys(const Node* node, std::string& current_key, std::vector<std::string>& results) const;
+
+    std::unordered_map<std::string, TimePoint> expiry_index_;
 };
     
 }
