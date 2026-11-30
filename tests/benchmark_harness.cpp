@@ -125,8 +125,37 @@ void run_tcp_benchmark(uint16_t port, int num_ops) {
     print_stats("GET Latency", get_latencies);
 }
 
+void verify_features() {
+    // 1. Prefix Search (DFS)
+    StorageEngine db;
+    db.set("user:101", "Alice");
+    db.set("user:102", "Bob");
+    db.set("order:55", "Laptop");
+    auto matches = db.prefixSearch("user:10");
+    assert(matches.size() == 2 && matches[0] == "user:101" && matches[1] == "user:102");
+
+    // 2. Dual-Expiration (EXPIRE & TTL)
+    assert(db.expire("user:101", 1) == true);
+    assert(db.ttl("user:101") >= 0);
+    assert(db.ttl("order:55") == -1);
+    assert(db.ttl("missing") == -2);
+
+    // 3. O(1) LRU Eviction (capacity = 2)
+    StorageEngine lru_db(2);
+    lru_db.set("k1", "1");
+    lru_db.set("k2", "2");
+    assert(lru_db.get("k1").value() == "1"); // promotes k1
+    auto evicted = lru_db.set("k3", "3");    // should evict k2
+    assert(evicted.has_value() && evicted.value() == "k2");
+    assert(!lru_db.get("k2").has_value());
+    assert(lru_db.get("k1").value() == "1");
+
+    std::cout << "[TESTS] Prefix Search, TTL Expiration, and LRU Eviction passed!\n";
+}
+
 int main() {
     verify_radix_tree();
+    verify_features();
     run_tcp_benchmark(8080, 25000); // 25k SET + 25k GET = 50k TCP round-trips
     return 0;
 }

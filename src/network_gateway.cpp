@@ -98,12 +98,21 @@ void NetworkGateway::run() {
 
         for (size_t i = poll_fds_.size(); i > 1; i--) {
             size_t idx = i -1;
+            int fd = poll_fds_[idx].fd;
             short revents = poll_fds_[idx].revents;
 
             if(revents & (POLLERR | POLLHUP | POLLNVAL)) {
                 closeClient(idx);
-            }else if (revents & POLLIN) { 
+                continue;
+            }
+            if (revents & POLLIN) { 
                 handleClientData(idx);
+                if (idx >= poll_fds_.size() || poll_fds_[idx].fd != fd) {
+                    continue;
+                }
+            }
+            if (revents & POLLOUT) {
+                handleClientWrite(idx);
             }
         }
     }
@@ -162,13 +171,12 @@ void NetworkGateway::handleClientData(size_t index) {
 
     while ((newline_pos = buffer.find('\n', start)) != std::string::npos) {
         std::string_view line(buffer.data() + start, newline_pos - start);
-
-        if (!line.empty() && line.back() == '\r') {
-            line.remove_suffix(1);
-        }
-
         std::string response = handler_(line);
-        sendAll(fd, response);
+        queueResponse(index, response);
+
+        if (client_buffers_.find(fd) == client_buffers_.end()) {
+            return;
+        }
         start = newline_pos + 1;
     }
 
@@ -181,24 +189,40 @@ void NetworkGateway::closeClient(size_t index) {
     int fd = poll_fds_[index].fd;
     close(fd);
     client_buffers_.erase(fd);
+    write_buffers_.erase(fd);
 
     poll_fds_[index] = poll_fds_.back();
     poll_fds_.pop_back();
 }
 
-void NetworkGateway::sendAll(int fd, std::string_view data) {
-    size_t total_sent = 0;
-    while (total_sent < data.size()) {
-        ssize_t sent = send(fd, data.data() + total_sent, data.size() - total_sent, MSG_NOSIGNAL);
+void NetworkGateway::queueResponse(size_t index, std::string_view data) {
+    if (data.empty()) return;
 
-        if(sent <= 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                continue;
-            }
-            break;
-        }
-        total_sent += static_cast<size_t>(sent);
-    }
+    int fd = poll_fds_[index].fd;
+    write_buffers_[fd].append(data);
+    poll_fds_[index].events |= POLLOUT;
+    handleClientWrite(index); // fast path: flush immediately if OS send buffer has room
 }
+
+void NetworkGateway::handleClientWrite(size_t index) {
+    int fd = poll_fds_[index].fd;
+    std::string& out_buf = write_buffers_[fd];
+
+    while (!out_buf.empty()) {
+        ssize_t sent = send(fd, out_buf.data(), out_buf.size(), MSG_NOSIGNAL);
+        if (sent > 0) {
+            out_buf.erase(0, static_cast<size_t>(sent));
+        } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            return; // kernel send buffer full; wait for next POLLOUT wakeup
+        } else {
+            closeClient(index);
+            return;
+        }
+    }
+
+    // all bytes drained: clear POLLOUT to prevent busy-wakeup spin
+    poll_fds_[index].events &= ~POLLOUT;
+}
+
 
 }

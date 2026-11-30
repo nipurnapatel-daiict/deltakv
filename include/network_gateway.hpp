@@ -35,14 +35,16 @@ private:
 
     std::vector<struct pollfd> poll_fds_;
     std::unordered_map<int, std::string> client_buffers_;
+    std::unordered_map<int, std::string> write_buffers_;
 
     bool initServerSocket();
     void setNonBlocking(int fd);
     void acceptNewClients();
     void handleClientData(size_t index);
+    void handleClientWrite(size_t index);
     void closeClient(size_t index);
-    void sendAll(int fd, std::string_view data);
-
+    //void sendAll(int fd, std::string_view data);
+    void queueResponse(size_t index, std::string_view data);
 };
 
 }
