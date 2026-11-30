@@ -3,7 +3,8 @@
 
 namespace deltakv {
 
-StorageEngine::StorageEngine() : root_(std::make_unique<Node>()) {} 
+StorageEngine::StorageEngine(size_t max_keys) 
+    : root_(std::make_unique<Node>()), max_keys_(max_keys) {} 
 
 size_t StorageEngine::commonPrefixLength(std::string_view a, std::string_view b) {
     size_t limit = std::min(a.size(), b.size());
@@ -24,11 +25,12 @@ size_t StorageEngine::CountNodes(const Node* node) {
     return total;
 }
 
-void StorageEngine::set(std::string_view key, std::string_view value) {
+std::optional<std::string> StorageEngine::set(std::string_view key, std::string_view value) {
     Node* current = root_.get();
     std::string_view rem = key;
+    bool inserted = false;
 
-    expiry_index_.erase(std::string(rem));
+    //expiry_index_.erase(std::string(rem));
 
     while (!rem.empty()) {
         auto it = current->children.find(rem[0]);
@@ -40,7 +42,8 @@ void StorageEngine::set(std::string_view key, std::string_view value) {
             leaf->value = std::string(value);
             current->children[rem[0]] = std::move(leaf);
             ++key_count_;
-            return;
+            inserted = true;
+            break;
         }
 
         Node* child = it->second.get();
@@ -67,7 +70,8 @@ void StorageEngine::set(std::string_view key, std::string_view value) {
                 // new key ends right at the split point
                 current->value = std::string(value);
                 ++key_count_;
-                return;
+                inserted = true;
+                break;
             }
 
             auto new_leaf = std::make_unique<Node>();
@@ -75,15 +79,34 @@ void StorageEngine::set(std::string_view key, std::string_view value) {
             new_leaf->value = std::string(value);
             current->children[rem[0]] = std::move(new_leaf);
             ++key_count_;
-            return;
+            inserted = true;
+            break;
         }
     }
 
-    if (!current->value.has_value()) {
-        ++key_count_;
+    if (!inserted) {
+        if (!current->value.has_value()) {
+            ++key_count_;
+        }
+        current->value = std::string(value);
     }
 
-    current->value = std::string(value);
+    expiry_index_.erase(std::string(key));
+    touchLRU(key);
+
+
+    // enforce max_keys memory via LRU eviction
+    std::optional<std::string> evicted_key;
+    if (max_keys_ > 0 && key_count_ > max_keys_) {
+        purgeExpired();
+        while (key_count_ > max_keys_ && !lru_list_.empty()) {
+            std::string victim = lru_list_.back();
+            remove(victim);
+            evicted_key = std::move(victim);
+        }
+    }
+
+    return evicted_key;
 }
 
 std::optional<std::string>StorageEngine::get(std::string_view key) {
@@ -114,6 +137,10 @@ std::optional<std::string>StorageEngine::get(std::string_view key) {
         current = child;
     }
 
+    if (current->value.has_value()) {
+        touchLRU(key);
+    }
+
     return current->value;
 }
 
@@ -123,6 +150,7 @@ bool StorageEngine::remove(std::string_view key) {
     if(deleted) {
         --key_count_;
         expiry_index_.erase(std::string(key));
+        eraseLRU(key);
     }
     return deleted;
 }
@@ -282,5 +310,26 @@ std::vector<std::pair<std::string, std::string>> StorageEngine::exportSnapshot()
     collectSnapShot(root_.get(), path, snapShot);
     return snapShot;
 }
+
+void StorageEngine::touchLRU(std::string_view key) {
+    std::string k(key);
+    auto it = lru_map_.find(k);
+    if (it != lru_map_.end()) {
+        // move existing node to front
+        lru_list_.splice(lru_list_.begin(), lru_list_, it->second);
+    } else {
+        lru_list_.emplace_front(std::move(k));
+        lru_map_[lru_list_.front()] = lru_list_.begin();
+    }
+}
+
+void StorageEngine::eraseLRU(std::string_view key) {
+    auto it = lru_map_.find(std::string(key));
+    if (it != lru_map_.end()) {
+        lru_list_.erase(it->second);
+        lru_map_.erase(it);
+    }
+}
+
 
 }

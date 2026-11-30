@@ -22,6 +22,7 @@ void handle_signal(int) {
 int main(int argc, char* argv[]) {
     uint16_t port = 8080;
     std::string log_file = "deltakv.aol";
+    size_t max_keys = 100000;
 
     if (argc >= 2) {
         port = static_cast<uint16_t>(std::stoi(argv[1]));
@@ -29,8 +30,11 @@ int main(int argc, char* argv[]) {
     if (argc >= 3) {
         log_file = argv[2];
     }
+    if (argc >= 4) {
+        max_keys = static_cast<size_t>(std::stoull(argv[3]));
+    }
 
-    StorageEngine engine;
+    StorageEngine engine(max_keys);
     DiskLogger logger(log_file);
 
     // 1. Recover previous state from disk on startup
@@ -43,13 +47,17 @@ int main(int argc, char* argv[]) {
         ParserCommand cmd = ProtocolParser::parse(raw_line);
 
         switch (cmd.type) {
-            case CommandType::SET:
+            case CommandType::SET: {
                 if (!logger.appendSet(cmd.key, cmd.value)) {
                     return "ERR disk write failed\r\n";
                 }
-                engine.set(cmd.key, cmd.value);
+                auto evicted = engine.set(cmd.key, cmd.value);
+                if (evicted.has_value()) {
+                    logger.appendDelete(evicted.value());
+                }
                 return "OK\r\n";
-
+            }
+            
             case CommandType::GET: {
                 auto val = engine.get(cmd.key);
                 if (!val.has_value()) {

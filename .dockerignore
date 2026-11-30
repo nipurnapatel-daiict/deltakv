@@ -1,0 +1,21 @@
+# Git & IDE metadata
+.git
+.gitignore
+.devcontainer
+.vscode
+
+# Local build folders & compiled binaries
+build/
+build-asan/
+deltakv_server
+benchmark_harness
+
+# Runtime database logs & local test outputs
+*.aol
+*.tmp
+*.log
+benchmark_results.txt
+feature_tests.log
+
+# Documentation
+README.md
