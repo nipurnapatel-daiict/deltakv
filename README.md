@@ -2,7 +2,7 @@
 
 **An event-driven, crash-safe in-memory Key-Value Store built from scratch in modern C++17.**
 
-DeltaKV is a zero-dependency, Redis-inspired storage engine communicating over raw Linux TCP sockets. It combines a single-threaded `poll()` event loop with non-blocking `POLLOUT` write queues, a compressed **Radix Tree (Patricia Trie)** with \(O(1)\) LRU eviction, lazy + periodic TTL expiration, and a binary **Append-Only Log (AOL)** with atomic log compaction.
+DeltaKV is a zero-dependency, Redis-inspired storage engine communicating over raw Linux TCP sockets. It combines a single-threaded `poll()` event loop with non-blocking `POLLOUT` write queues, a compressed **Radix Tree (Patricia Trie)** with $O(1)$ LRU eviction, lazy + periodic TTL expiration, and a binary **Append-Only Log (AOL)** with atomic log compaction.
 
 ---
 
